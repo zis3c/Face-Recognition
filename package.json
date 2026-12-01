@@ -1,0 +1,11 @@
+{
+  "name": "facerecognition",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser-based real-time facial recognition powered by TensorFlow.js and face-api.",
+  "scripts": {
+    "start": "python -m http.server 8000",
+    "test": "node --test tests/vision.test.mjs"
+  }
+}

@@ -117,6 +117,8 @@ addEventListener('keydown', (event) => {
 });
 
 addEventListener('pagehide', stopStream);
+video.addEventListener('resize', syncCanvasDimensions);
+addEventListener('orientationchange', () => setTimeout(syncCanvasDimensions, 180));
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
@@ -473,7 +475,9 @@ async function runCameraInference() {
     const W = video.videoWidth;
     const H = video.videoHeight;
     const merged = await runHybridInference(video, W, H, state.lowLightEnabled && minLuma < 85);
-    updateFaceTracks(merged);
+    if (video.videoWidth === W && video.videoHeight === H) {
+      updateFaceTracks(merged);
+    }
   } catch (err) {
     console.warn('Frame inference error:', err);
   } finally {
@@ -776,8 +780,26 @@ function updateLowLightTrack(now, W, H) {
   }
 }
 
+function syncCanvasDimensions() {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (!vw || !vh) return false;
+  if (canvas.width !== vw || canvas.height !== vh) {
+    canvas.width = vw;
+    canvas.height = vh;
+    smoothFaces = [];
+    recentFaces = [];
+    lowLightTrack = null;
+    pendingLowLightSince = 0;
+    return true;
+  }
+  return false;
+}
+
 function renderLoop(now) {
   if (!state.running || state.mode !== 'camera') return;
+
+  syncCanvasDimensions();
 
   if (now - lastSampleAt > 180 && video.videoWidth) {
     sampleLumaFromSource(video, now);

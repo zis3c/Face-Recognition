@@ -72,6 +72,7 @@ export function findDarkRegions(
     minContrastDelta = 30,
     highContrastMaxLuma = 108,
     highContrastDelta = 75,
+    allowBrightFallback = true,
     maxRegions = 1,
     visibleBounds = null,
     windows = [
@@ -98,6 +99,7 @@ export function findDarkRegions(
   const marginX = cols >= 10 ? 1 : 0;
   const marginY = rows >= 8 ? 1 : 0;
   const candidates = [];
+  const ambientCandidates = [];
 
   for (const [winCols, winRows] of windows) {
     for (let y = marginY; y <= rows - winRows - marginY; y++) {
@@ -127,8 +129,6 @@ export function findDarkRegions(
         const qualifiesContrast = mean <= contrastMaxLuma && contrast >= minContrastDelta;
         const qualifiesHighContrast = mean <= highContrastMaxLuma && contrast >= highContrastDelta;
 
-        if (!qualifiesAbsolute && !qualifiesContrast && !qualifiesHighContrast) continue;
-
         const centerX = (x + winCols / 2) * tileW;
         const centerY = (y + winRows / 2) * tileH;
 
@@ -150,19 +150,45 @@ export function findDarkRegions(
         if (box.x < minVisX || box.x + box.width > maxVisX) continue;
         if (box.y < minVisY || box.y + box.height > Math.min(frameHeight * 0.86, maxVisY)) continue;
 
-        const darknessScore = Math.max(0, 1 - mean / 115);
-        const contrastBonus = Math.min(0.42, Math.max(0, contrast / 180));
-        const score = Math.min(0.97, Math.max(0.45, darknessScore * 0.65 + contrastBonus));
-
-        candidates.push({ box, luma: mean, darkest, contrast, score });
+        if (qualifiesAbsolute || qualifiesContrast || qualifiesHighContrast) {
+          const darknessScore = Math.max(0, 1 - mean / 115);
+          const contrastBonus = Math.min(0.42, Math.max(0, contrast / 180));
+          const score = Math.min(0.97, Math.max(0.45, darknessScore * 0.65 + contrastBonus));
+          candidates.push({ box, luma: mean, darkest, contrast, score, mode: 'dark' });
+        } else if (
+          allowBrightFallback &&
+          winCols === 2 &&
+          winRows === 2 &&
+          box.y + box.height <= Math.min(frameHeight * 0.78, maxVisY)
+        ) {
+          // On uniform bright/white walls with no shadows, prefer an open upper-mid wall pocket
+          // subtly dimmer than peak white and well separated from any detected human face.
+          const relY = centerY / frameHeight;
+          const heightFit = 1 - Math.min(1, Math.abs(relY - 0.36) / 0.4);
+          const relX = centerX / frameWidth;
+          // Slight preference for natural peeking flanks (~24% or ~76% across frame) to avoid noise hops.
+          const flankFit = 1 - Math.min(Math.abs(relX - 0.24), Math.abs(relX - 0.76));
+          let minFaceGap = 1;
+          for (const face of faces) {
+            const fcx = face.x + face.width / 2;
+            const fcy = face.y + face.height / 2;
+            minFaceGap = Math.min(minFaceGap, Math.hypot(centerX - fcx, centerY - fcy) / frameWidth);
+          }
+          const subtleShade = Math.max(0, Math.min(1, (255 - mean) / 140));
+          const ambientRank = subtleShade * 0.45 + heightFit * 0.28 + flankFit * 0.15 + Math.min(0.5, minFaceGap) * 0.24;
+          const score = Math.min(0.78, Math.max(0.46, 0.5 + subtleShade * 0.22));
+          ambientCandidates.push({ box, luma: mean, darkest, contrast, score, ambientRank, mode: 'ambient' });
+        }
       }
     }
   }
 
-  candidates.sort((a, b) => a.luma - b.luma || b.contrast - a.contrast);
+  const pool = candidates.length
+    ? candidates.sort((a, b) => a.luma - b.luma || b.contrast - a.contrast)
+    : ambientCandidates.sort((a, b) => b.ambientRank - a.ambientRank || a.luma - b.luma);
 
   const picked = [];
-  for (const candidate of candidates) {
+  for (const candidate of pool) {
     if (picked.length >= maxRegions) break;
     const tooClose = picked.some((kept) => overlaps(kept.box, candidate.box, frameWidth * 0.08));
     if (!tooClose) picked.push(candidate);

@@ -41,14 +41,19 @@ test('low-light attributes use valid expression labels and ranges', () => {
   }
 });
 
-test('dark doorway region triggers lock-on while bright scenes do not', () => {
-  const brightTiles = new Array(COLS * ROWS).fill(185);
-  assert.equal(findDarkRegions(brightTiles, COLS, ROWS, 1280, 720).length, 0);
+test('dark doorway region takes priority while pure white walls fall back to open background', () => {
+  const brightTiles = new Array(COLS * ROWS).fill(225);
+  assert.equal(findDarkRegions(brightTiles, COLS, ROWS, 1280, 720, [], { allowBrightFallback: false }).length, 0);
 
-  const tiles = new Array(COLS * ROWS).fill(185);
+  const whiteFallback = findDarkRegions(brightTiles, COLS, ROWS, 1280, 720);
+  assert.equal(whiteFallback.length, 1);
+  assert.equal(whiteFallback[0].mode, 'ambient');
+
+  const tiles = new Array(COLS * ROWS).fill(225);
   paintDarkPatch(tiles, 3, 5, 3, 3, 18);
   const regions = findDarkRegions(tiles, COLS, ROWS, 1280, 720);
   assert.equal(regions.length, 1);
+  assert.equal(regions[0].mode, 'dark');
   assert.ok(regions[0].luma <= 20);
   assert.ok(regions[0].box.x > 150 && regions[0].box.x < 420);
 });
@@ -64,20 +69,26 @@ test('dark-region sensor excludes face, hair, and dark torso below chin', () => 
   assert.ok(regions[0].box.x < 500, 'should select the background doorway, not dark clothing');
 });
 
-test('dark-region sensor ignores dark clothing when no background shadow exists', () => {
-  const tiles = new Array(COLS * ROWS).fill(180);
+test('dark-region sensor ignores dark clothing and spawns only in open white wall space', () => {
+  const tiles = new Array(COLS * ROWS).fill(215);
   paintDarkPatch(tiles, 10, 8, 4, 4, 10);
   const face = { x: 820, y: 210, width: 220, height: 240 };
   const regions = findDarkRegions(tiles, COLS, ROWS, 1280, 720, [face]);
-  assert.equal(regions.length, 0);
+  assert.equal(regions.length, 1);
+  assert.equal(regions[0].mode, 'ambient');
+  assert.ok(regions[0].box.x + regions[0].box.width < face.x - face.width * 0.5, 'must stay away from person & dark clothing');
+  assert.equal(findDarkRegions(tiles, COLS, ROWS, 1280, 720, [face], { allowBrightFallback: false }).length, 0);
 });
 
 test('dark-region sensor ignores wide black shirts and shoulders below jawline', () => {
-  const tiles = new Array(COLS * ROWS).fill(180);
+  const tiles = new Array(COLS * ROWS).fill(210);
   paintDarkPatch(tiles, 3, 7, 10, 5, 10);
   const face = { x: 540, y: 180, width: 200, height: 220 };
   const regions = findDarkRegions(tiles, COLS, ROWS, 1280, 720, [face]);
-  assert.equal(regions.length, 0);
+  assert.equal(regions.length, 1);
+  assert.equal(regions[0].mode, 'ambient');
+  assert.ok(regions[0].box.y + regions[0].box.height <= face.y + face.height * 0.8, 'must spawn above dark shoulders/shirt');
+  assert.equal(findDarkRegions(tiles, COLS, ROWS, 1280, 720, [face], { allowBrightFallback: false }).length, 0);
 });
 
 test('fuseDetections matches SSD boxes with face-api attributes and keeps occluded faces', () => {

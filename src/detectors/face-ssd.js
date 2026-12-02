@@ -85,13 +85,17 @@ export class FaceSSDDetector {
 
   async load() {
     if (this.model) return this.model;
+    await this.tf.ready();
     this.model = await this.tf.loadLayersModel(this.modelUrl);
+    if (typeof this.tf.nextFrame === 'function') await this.tf.nextFrame();
     this.anchors = generateAnchors(this.tf);
-    // Warm up WebGL shaders to avoid first-frame latency spikes.
+    if (typeof this.tf.nextFrame === 'function') await this.tf.nextFrame();
+    // Warm up WebGL shaders between animation frames so startup never freezes the tab.
     this.tf.tidy(() => {
       const dummy = this.tf.zeros([1, 260, 260, 3]);
       this.model.predict(dummy);
     });
+    if (typeof this.tf.nextFrame === 'function') await this.tf.nextFrame();
     return this.model;
   }
 

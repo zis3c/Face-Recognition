@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://face-recognition.r-zradzizamri.workers.dev"><strong>Live Demo (Cloudflare Workers)</strong></a>
+  <a href="https://facerecognition.zis3c.dev"><strong>Live Demo (facerecognition.zis3c.dev)</strong></a>
 </p>
 
 FaceRecognition runs neural-network face detection, age estimation, facial expression probability scoring, and gender classification directly in the browser using WebGL. All video frames stay on your device with zero backend uploads. Alongside live human face tracking, an optional low-light luminance analyzer locates high-contrast dark background regions (such as unlit doorways or night windows) and overlays a deliberate fake ghost sensor readout for creative demos and short-form video effects.
@@ -122,6 +122,7 @@ Face-recognition/
 ├── index.html                     # Semantic HTML entry point with SRI & deferred ML boot
 ├── package.json                   # Project scripts and module configuration
 ├── recognition.png                # Live preview screenshot
+├── sw.js                          # Offline fallback & ML model cache service worker
 ├── wrangler.jsonc                 # Cloudflare Workers configuration & observability
 └── README.md
 ```

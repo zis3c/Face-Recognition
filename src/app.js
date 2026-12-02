@@ -57,11 +57,13 @@ const state = {
 };
 
 let stream = null;
+let camSessionId = 0;
 let faceModelsReady = false;
 let faceLoadPromise = null;
 let ssdDetector = null;
 let ssdReady = false;
 let ssdLoadPromise = null;
+let ssdWarmupTimer = 0;
 
 let smoothFaces = [];
 let recentFaces = [];
@@ -109,6 +111,16 @@ addEventListener('keydown', (event) => {
 
 addEventListener('pagehide', stopStream);
 
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  addEventListener(
+    'load',
+    () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    },
+    { once: true },
+  );
+}
+
 startCamera();
 
 function bindIconToggle(el, key, onChange) {
@@ -155,10 +167,31 @@ function updateCamPowerButton(isOn) {
 function stopStream() {
   if (recording) stopRecording();
   clearTimeout(detectTimer);
+  clearTimeout(ssdWarmupTimer);
   cancelAnimationFrame(rafId);
   stream?.getTracks().forEach((track) => track.stop());
   stream = null;
   video.srcObject = null;
+}
+
+function waitAnimationFrame() {
+  return new Promise((resolve) => requestAnimationFrame(resolve));
+}
+
+function scheduleSsdModelLoad(delayMs = 900) {
+  if (ssdReady || ssdLoadPromise) return;
+  clearTimeout(ssdWarmupTimer);
+  ssdWarmupTimer = setTimeout(() => {
+    const run = () => {
+      if (!state.running || state.mode !== 'camera') return;
+      startSsdModelLoad();
+    };
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback(run, { timeout: 1500 });
+    } else {
+      run();
+    }
+  }, delayMs);
 }
 
 function startSsdModelLoad() {
@@ -185,23 +218,24 @@ function ensureFaceModels() {
   }
   if (faceModelsReady) return Promise.resolve();
   if (!faceLoadPromise) {
-    faceLoadPromise = Promise.all([
-      faceapi.nets.tinyFaceDetector.loadFromUri(FACE_MODEL_URL),
-      faceapi.nets.ageGenderNet.loadFromUri(FACE_MODEL_URL),
-      faceapi.nets.faceExpressionNet.loadFromUri(FACE_MODEL_URL),
-    ])
-      .then(() => {
-        faceModelsReady = true;
-      })
-      .catch((err) => {
-        faceLoadPromise = null;
-        throw err;
-      });
+    faceLoadPromise = (async () => {
+      if (faceapi.tf?.ready) await faceapi.tf.ready();
+      await Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(FACE_MODEL_URL),
+        faceapi.nets.ageGenderNet.loadFromUri(FACE_MODEL_URL),
+        faceapi.nets.faceExpressionNet.loadFromUri(FACE_MODEL_URL),
+      ]);
+      faceModelsReady = true;
+    })().catch((err) => {
+      faceLoadPromise = null;
+      throw err;
+    });
   }
   return faceLoadPromise;
 }
 
 async function startCamera() {
+  const session = ++camSessionId;
   stopStream();
   camOffOverlay.hidden = true;
   camPowerBtn.disabled = true;
@@ -215,10 +249,10 @@ async function startCamera() {
       throw new Error('Camera unavailable in this browser.');
     }
 
-    // Begin downloading vision weights immediately in parallel with camera permission/init.
+    // Download lightweight face-api weights in parallel with camera init;
+    // defer heavier SSD-MobileNet shader warmup until after live feed stabilizes.
     const faceModelsPromise = ensureFaceModels();
     faceModelsPromise.catch(() => {});
-    startSsdModelLoad();
 
     const media = await navigator.mediaDevices.getUserMedia({
       video: {
@@ -229,12 +263,19 @@ async function startCamera() {
       audio: false,
     });
 
+    if (session !== camSessionId) {
+      media.getTracks().forEach((track) => track.stop());
+      return;
+    }
+
     stream = media;
     video.srcObject = media;
     await video.play();
     if (!video.videoWidth) {
       await new Promise((resolve) => video.addEventListener('loadedmetadata', resolve, { once: true }));
     }
+
+    if (session !== camSessionId) return;
 
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
@@ -263,11 +304,17 @@ async function startCamera() {
       setStatus('Loading models...');
       await faceModelsPromise;
     }
-    if (state.running && state.mode === 'camera') {
-      setStatus('');
-      scheduleDetect(40);
-    }
+    if (session !== camSessionId || !state.running || state.mode !== 'camera') return;
+
+    // Yield one frame so WebGL initialization never stalls the initial camera render.
+    await waitAnimationFrame();
+    if (session !== camSessionId || !state.running || state.mode !== 'camera') return;
+
+    setStatus('');
+    scheduleDetect(120);
+    scheduleSsdModelLoad(1100);
   } catch (error) {
+    if (session !== camSessionId) return;
     stopStream();
     state.mode = 'camera-off';
     state.running = false;

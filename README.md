@@ -13,6 +13,12 @@ FaceRecognition runs neural-network face detection, age estimation, facial expre
 > [!NOTE]
 > The **Low-Light** mode is an intentional synthetic pattern-recognition effect (fake ghost sensor) driven by real-time 16x12 luminance-field analysis. It does not detect paranormal entities; it locks onto genuinely dark background shadows while excluding human heads and dark clothing.
 
+## Preview
+
+<p align="center">
+  <img src="./recognition.png" alt="FaceRecognition live preview showing face tracking alongside the low-light pattern sensor" width="760" />
+</p>
+
 ## Capabilities
 
 - **Client-Side ML Inference**: Runs `TinyFaceDetector`, `AgeGenderNet`, and `FaceExpressionNet` locally in WebGL via `@vladmandic/face-api`.
@@ -98,6 +104,7 @@ Face-recognition/
 ├── LICENSE                        # MIT license
 ├── index.html                     # Semantic HTML entry point
 ├── package.json                   # Project scripts and module configuration
+├── recognition.png                # Live preview screenshot
 └── README.md
 ```
 

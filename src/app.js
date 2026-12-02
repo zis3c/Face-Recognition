@@ -7,6 +7,13 @@ const GRID_COLS = 16;
 const GRID_ROWS = 12;
 const DATA_FONT = 'ui-monospace, "Cascadia Mono", Consolas, monospace';
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isIOS =
+  /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isMobile = isIOS || /Android|Mobi/i.test(navigator.userAgent);
+const ENABLE_SSD_MODEL = !isIOS;
+const DETECT_INTERVAL_MS = isMobile ? 260 : 140;
+const TINY_INPUT_SIZE = isMobile ? 224 : 320;
 
 const video = document.querySelector('#video');
 const canvas = document.querySelector('#view');
@@ -111,6 +118,17 @@ addEventListener('keydown', (event) => {
 
 addEventListener('pagehide', stopStream);
 
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    clearTimeout(detectTimer);
+    clearTimeout(ssdWarmupTimer);
+    cancelAnimationFrame(rafId);
+  } else if (state.running && state.mode === 'camera') {
+    rafId = requestAnimationFrame(renderLoop);
+    if (faceModelsReady) scheduleDetect(180);
+  }
+});
+
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   addEventListener(
     'load',
@@ -178,8 +196,23 @@ function waitAnimationFrame() {
   return new Promise((resolve) => requestAnimationFrame(resolve));
 }
 
+function configureTfBackend(tf) {
+  if (!tf?.env) return;
+  try {
+    const env = tf.env();
+    // Cap WebGL texture pool so Safari/iOS WebKit never hits Jetsam OOM (~300 MB).
+    env.set('WEBGL_DELETE_TEXTURE_THRESHOLD', isIOS ? 0 : isMobile ? 4_000_000 : 16_000_000);
+    if (isIOS || isMobile) {
+      env.set('WEBGL_FORCE_F16_TEXTURES', true);
+      env.set('WEBGL_FLUSH_THRESHOLD', 1);
+    }
+  } catch {
+    // Ignore unsupported backend env flags.
+  }
+}
+
 function scheduleSsdModelLoad(delayMs = 900) {
-  if (ssdReady || ssdLoadPromise) return;
+  if (!ENABLE_SSD_MODEL || ssdReady || ssdLoadPromise) return;
   clearTimeout(ssdWarmupTimer);
   ssdWarmupTimer = setTimeout(() => {
     const run = () => {
@@ -195,9 +228,11 @@ function scheduleSsdModelLoad(delayMs = 900) {
 }
 
 function startSsdModelLoad() {
+  if (!ENABLE_SSD_MODEL) return Promise.resolve();
   const tfRuntime = window.faceapi?.tf || window.tf;
   if (ssdReady || !tfRuntime) return Promise.resolve();
   if (!ssdLoadPromise) {
+    configureTfBackend(tfRuntime);
     ssdDetector = new FaceSSDDetector(tfRuntime, SSD_MODEL_URL);
     ssdLoadPromise = ssdDetector
       .load()
@@ -219,6 +254,7 @@ function ensureFaceModels() {
   if (faceModelsReady) return Promise.resolve();
   if (!faceLoadPromise) {
     faceLoadPromise = (async () => {
+      configureTfBackend(faceapi.tf);
       if (faceapi.tf?.ready) await faceapi.tf.ready();
       await Promise.all([
         faceapi.nets.tinyFaceDetector.loadFromUri(FACE_MODEL_URL),
@@ -257,8 +293,8 @@ async function startCamera() {
     const media = await navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: { ideal: state.facingMode },
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
+        width: { ideal: isMobile ? 640 : 1280 },
+        height: { ideal: isMobile ? 480 : 720 },
       },
       audio: false,
     });
@@ -311,8 +347,8 @@ async function startCamera() {
     if (session !== camSessionId || !state.running || state.mode !== 'camera') return;
 
     setStatus('');
-    scheduleDetect(120);
-    scheduleSsdModelLoad(1100);
+    scheduleDetect(160);
+    if (ENABLE_SSD_MODEL) scheduleSsdModelLoad(1100);
   } catch (error) {
     if (session !== camSessionId) return;
     stopStream();
@@ -395,7 +431,7 @@ async function runCameraInference() {
   } finally {
     detectBusy = false;
     const elapsed = performance.now() - started;
-    scheduleDetect(Math.max(40, 140 - elapsed));
+    scheduleDetect(Math.max(isMobile ? 90 : 40, DETECT_INTERVAL_MS - elapsed));
   }
 }
 
@@ -409,9 +445,11 @@ async function runHybridInference(source, W, H, boostDark) {
   let scaleX = 1;
   let scaleY = 1;
 
-  if (boostDark) {
-    const targetH = Math.max(240, Math.round((H / W) * 640));
-    workCanvas.width = 640;
+  // Skip Canvas2D filter on iOS WebKit (hardware ISP already auto-exposes dark frames).
+  if (boostDark && !isIOS) {
+    const targetW = isMobile ? 480 : 640;
+    const targetH = Math.max(240, Math.round((H / W) * targetW));
+    workCanvas.width = targetW;
     workCanvas.height = targetH;
     const boost = minLuma < 40 ? 3.2 : 2.1;
     workCtx.filter = `brightness(${boost}) contrast(1.08)`;
@@ -422,48 +460,48 @@ async function runHybridInference(source, W, H, boostDark) {
     scaleY = H / workCanvas.height;
   }
 
-  const ssdPromise =
-    ssdReady && ssdDetector
-      ? ssdDetector.detect(source, W, H, 0.45, 0.45).catch(() => [])
-      : Promise.resolve([]);
-
-  const facePromise = (async () => {
-    const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.3 });
-    let raw = [];
-    if (state.attrEnabled) {
-      try {
-        raw = await faceapi.detectAllFaces(faceSource, opts).withAgeAndGender().withFaceExpressions();
-      } catch {
-        raw = await faceapi.detectAllFaces(faceSource, opts);
-      }
-    } else {
+  // Run models sequentially instead of concurrently so WebGL reuses one texture pool (~50% less peak GPU RAM).
+  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: TINY_INPUT_SIZE, scoreThreshold: 0.3 });
+  let raw = [];
+  if (state.attrEnabled) {
+    try {
+      raw = await faceapi.detectAllFaces(faceSource, opts).withAgeAndGender().withFaceExpressions();
+    } catch {
       raw = await faceapi.detectAllFaces(faceSource, opts);
     }
+  } else {
+    raw = await faceapi.detectAllFaces(faceSource, opts);
+  }
 
-    if (scaleX === 1 && scaleY === 1) return raw;
-    return raw
-      .map((item) => {
-        const b = extractFaceBox(item);
-        if (!b) return null;
-        return {
-          age: item.age,
-          gender: item.gender,
-          genderProbability: item.genderProbability,
-          expressions: item.expressions,
-          detection: {
-            box: {
-              x: b.x * scaleX,
-              y: b.y * scaleY,
-              width: b.width * scaleX,
-              height: b.height * scaleY,
-            },
-          },
-        };
-      })
-      .filter(Boolean);
-  })();
+  const faceResults =
+    scaleX === 1 && scaleY === 1
+      ? raw
+      : raw
+          .map((item) => {
+            const b = extractFaceBox(item);
+            if (!b) return null;
+            return {
+              age: item.age,
+              gender: item.gender,
+              genderProbability: item.genderProbability,
+              expressions: item.expressions,
+              detection: {
+                box: {
+                  x: b.x * scaleX,
+                  y: b.y * scaleY,
+                  width: b.width * scaleX,
+                  height: b.height * scaleY,
+                },
+              },
+            };
+          })
+          .filter(Boolean);
 
-  const [ssdResults, faceResults] = await Promise.all([ssdPromise, facePromise]);
+  const ssdResults =
+    ENABLE_SSD_MODEL && ssdReady && ssdDetector
+      ? await ssdDetector.detect(source, W, H, 0.45, 0.45).catch(() => [])
+      : [];
+
   const fused = fuseDetections(ssdResults, faceResults);
 
   if (state.attrEnabled) {

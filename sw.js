@@ -1,4 +1,4 @@
-const OFFLINE_CACHE = 'facerecognition-offline-v1';
+const OFFLINE_CACHE = 'facerecognition-offline-v2';
 const MODEL_CACHE = 'facerecognition-models-v1';
 const OFFLINE_FALLBACK_KEY = '/__facerecognition_offline_fallback__';
 

@@ -14,11 +14,11 @@
 
 /styles/*
   ! Cache-Control
-  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+  Cache-Control: public, max-age=300, must-revalidate
 
 /src/*
   ! Cache-Control
-  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+  Cache-Control: public, max-age=300, must-revalidate
 
 /assets/*
   ! Cache-Control

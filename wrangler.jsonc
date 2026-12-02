@@ -4,6 +4,12 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-12-02",
   "compatibility_flags": ["nodejs_compat"],
+  "routes": [
+    {
+      "pattern": "facerecognition.zis3c.dev",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": ".",
     "binding": "ASSETS",

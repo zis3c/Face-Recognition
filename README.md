@@ -10,6 +10,10 @@
 
 <p align="center">
   <a href="https://facerecognition.zis3c.dev"><strong>Live Demo (facerecognition.zis3c.dev)</strong></a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://github.com/zis3c/Face-Recognition/actions/workflows/ci.yml">
+    <img src="https://github.com/zis3c/Face-Recognition/actions/workflows/ci.yml/badge.svg" alt="CI Status" align="center" />
+  </a>
 </p>
 
 FaceRecognition runs neural-network face detection, age estimation, facial expression probability scoring, and gender classification directly in the browser using WebGL. All video frames stay on your device with zero backend uploads. Alongside live human face tracking, an optional low-light luminance analyzer locates high-contrast dark background regions (such as unlit doorways or night windows) and overlays a deliberate fake ghost sensor readout for creative demos and short-form video effects.
@@ -79,6 +83,11 @@ This repository includes `wrangler.jsonc`, `_headers`, `.assetsignore`, and `src
 npm run dev      # Local Cloudflare Workers preview
 npm run deploy   # Deploy to Cloudflare Workers
 ```
+
+### GitHub Actions CI/CD
+
+- [.github/workflows/ci.yml](.github/workflows/ci.yml) runs syntax checks, `npm test`, security/SRI/header hygiene checks, and `wrangler deploy --dry-run` on every push and pull request.
+- [.github/workflows/deploy.yml](.github/workflows/deploy.yml) automatically deploys `main` to `https://facerecognition.zis3c.dev` and runs post-deploy HTTP smoke checks once `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are added under **Repository Settings -> Secrets and variables -> Actions**.
 
 ## Testing
 

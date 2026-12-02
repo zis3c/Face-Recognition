@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Test, Lint & Security Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: JavaScript syntax checks
+        run: |
+          node --check src/app.js
+          node --check src/worker.js
+          node --check src/detectors/face-ssd.js
+          node --check src/detectors/lowlight-sensor.js
+          node --check sw.js
+
+      - name: Run unit test suite
+        run: npm test
+
+      - name: Security & static-asset hygiene checks
+        run: |
+          node -e "
+            const fs = require('fs');
+            const app = fs.readFileSync('src/app.js', 'utf8');
+            if (app.includes('innerHTML')) throw new Error('innerHTML sink detected in src/app.js');
+
+            const html = fs.readFileSync('index.html', 'utf8');
+            if (!html.includes('integrity=\"sha384-')) throw new Error('Missing SRI integrity hash in index.html');
+
+            const headers = fs.readFileSync('_headers', 'utf8');
+            for (const required of ['Content-Security-Policy:', 'Strict-Transport-Security:', 'Permissions-Policy: camera=(self)']) {
+              if (!headers.includes(required)) throw new Error('Missing header in _headers: ' + required);
+            }
+
+            const ignore = fs.readFileSync('.assetsignore', 'utf8');
+            for (const entry of ['.git/', '.github/', 'tests/', 'package.json', 'src/worker.js']) {
+              if (!ignore.includes(entry)) throw new Error('Missing .assetsignore entry: ' + entry);
+            }
+            console.log('All security & hygiene checks passed.');
+          "
+
+      - name: Validate Cloudflare Workers bundle (dry-run)
+        run: npx --yes wrangler@4 deploy --dry-run

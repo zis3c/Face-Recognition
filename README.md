@@ -8,6 +8,10 @@
   Real-time browser-based facial recognition powered by TensorFlow.js and face-api, paired with a low-light pattern-recognition anomaly sensor.
 </p>
 
+<p align="center">
+  <a href="https://face-recognition.r-zradzizamri.workers.dev"><strong>Live Demo (Cloudflare Workers)</strong></a>
+</p>
+
 FaceRecognition runs neural-network face detection, age estimation, facial expression probability scoring, and gender classification directly in the browser using WebGL. All video frames stay on your device with zero backend uploads. Alongside live human face tracking, an optional low-light luminance analyzer locates high-contrast dark background regions (such as unlit doorways or night windows) and overlays a deliberate fake ghost sensor readout for creative demos and short-form video effects.
 
 > [!NOTE]
@@ -67,6 +71,15 @@ python -m http.server 8000
 
 Then open `http://localhost:8000` in Chrome, Edge, or Safari and allow camera access.
 
+## Cloudflare Workers Deployment
+
+This repository includes `wrangler.jsonc`, `_headers`, `.assetsignore`, and `src/worker.js` for deploying directly to Cloudflare Workers with Static Assets, hardened security headers (strict CSP, HSTS, SRI, `Permissions-Policy: camera=(self)`), edge-cached immutable model shards, and Workers Logs + Traces observability:
+
+```bash
+npm run dev      # Local Cloudflare Workers preview
+npm run deploy   # Deploy to Cloudflare Workers
+```
+
 ## Testing
 
 Run the automated Node unit test suite covering IoU fusion, occluded face handling, dark-window contrast detection, wide dark-shirt exclusion, and viewport clamping:
@@ -93,18 +106,23 @@ Face-recognition/
 │       └── group1-shard1of1.bin
 ├── src/
 │   ├── app.js                     # Camera loop, canvas renderer, recording & UI state
+│   ├── worker.js                  # Cloudflare Worker entrypoint with edge-cached model streaming
 │   └── detectors/
 │       ├── face-ssd.js            # SSD-MobileNet detector & IoU box fusion
 │       └── lowlight-sensor.js     # 16x12 luminance analyzer & dark-region tracker
 ├── styles/
 │   └── main.css                   # Full-screen viewfinder & frosted-glass control styles
 ├── tests/
-│   └── vision.test.mjs            # Unit tests for detectors and luminance filtering
+│   ├── vision.test.mjs            # Unit tests for detectors and luminance filtering
+│   └── worker.test.mjs            # Unit tests for Worker allowlist and security headers
+├── _headers                       # Cloudflare Workers Static Assets security & cache headers
+├── .assetsignore                  # Excludes repo/dev files from public static asset serving
 ├── DESIGN.md                      # UI design direction and contrast notes
 ├── LICENSE                        # MIT license
-├── index.html                     # Semantic HTML entry point
+├── index.html                     # Semantic HTML entry point with SRI & deferred ML boot
 ├── package.json                   # Project scripts and module configuration
 ├── recognition.png                # Live preview screenshot
+├── wrangler.jsonc                 # Cloudflare Workers configuration & observability
 └── README.md
 ```
 

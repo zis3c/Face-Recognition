@@ -21,9 +21,10 @@ const dock = document.querySelector('#dock');
 const quickBar = document.querySelector('#quickBar');
 const controlsBtn = document.querySelector('#controlsBtn');
 const camPowerBtn = document.querySelector('#camPowerBtn');
-const camPowerIcon = document.querySelector('#camPowerIcon');
+const camPowerSlash = document.querySelector('#camPowerSlash');
 const recBtn = document.querySelector('#recBtn');
-const recIcon = document.querySelector('#recIcon');
+const recDot = document.querySelector('#recDot');
+const recStopSquare = document.querySelector('#recStopSquare');
 const snapBtn = document.querySelector('#snapBtn');
 const switchLensBtn = document.querySelector('#switchLensBtn');
 
@@ -57,6 +58,7 @@ const state = {
 
 let stream = null;
 let faceModelsReady = false;
+let faceLoadPromise = null;
 let ssdDetector = null;
 let ssdReady = false;
 let ssdLoadPromise = null;
@@ -147,9 +149,7 @@ function updateCamPowerButton(isOn) {
   camPowerBtn.dataset.tip = label;
   camPowerBtn.classList.toggle('is-cam-live', isOn);
   camPowerBtn.classList.toggle('is-cam-off', !isOn);
-  camPowerIcon.innerHTML = isOn
-    ? '<rect x="2.5" y="5" width="10.5" height="10" rx="2"></rect><path d="M13 8.5l4.5-2.5v8L13 11.5"></path>'
-    : '<rect x="2.5" y="5" width="10.5" height="10" rx="2"></rect><path d="M13 8.5l4.5-2.5v8L13 11.5"></path><line x1="2.5" y1="16.5" x2="17.5" y2="3.5"></line>';
+  camPowerSlash.hidden = isOn;
 }
 
 function stopStream() {
@@ -161,35 +161,44 @@ function stopStream() {
   video.srcObject = null;
 }
 
-async function ensureModels() {
-  if (!window.faceapi) {
-    throw new Error('Vision library failed to load.');
+function startSsdModelLoad() {
+  const tfRuntime = window.faceapi?.tf || window.tf;
+  if (ssdReady || !tfRuntime) return Promise.resolve();
+  if (!ssdLoadPromise) {
+    ssdDetector = new FaceSSDDetector(tfRuntime, SSD_MODEL_URL);
+    ssdLoadPromise = ssdDetector
+      .load()
+      .then(() => {
+        ssdReady = true;
+      })
+      .catch(() => {
+        ssdReady = false;
+        ssdLoadPromise = null;
+      });
   }
-  if (!faceModelsReady) {
-    setStatus('Loading models...');
-    await Promise.all([
+  return ssdLoadPromise;
+}
+
+function ensureFaceModels() {
+  if (!window.faceapi) {
+    return Promise.reject(new Error('Vision library failed to load.'));
+  }
+  if (faceModelsReady) return Promise.resolve();
+  if (!faceLoadPromise) {
+    faceLoadPromise = Promise.all([
       faceapi.nets.tinyFaceDetector.loadFromUri(FACE_MODEL_URL),
       faceapi.nets.ageGenderNet.loadFromUri(FACE_MODEL_URL),
       faceapi.nets.faceExpressionNet.loadFromUri(FACE_MODEL_URL),
-    ]);
-    faceModelsReady = true;
+    ])
+      .then(() => {
+        faceModelsReady = true;
+      })
+      .catch((err) => {
+        faceLoadPromise = null;
+        throw err;
+      });
   }
-
-  if (!ssdReady && window.tf) {
-    if (!ssdLoadPromise) {
-      ssdDetector = new FaceSSDDetector(window.tf, SSD_MODEL_URL);
-      ssdLoadPromise = ssdDetector
-        .load()
-        .then(() => {
-          ssdReady = true;
-        })
-        .catch(() => {
-          ssdReady = false;
-          ssdLoadPromise = null;
-        });
-    }
-    await ssdLoadPromise;
-  }
+  return faceLoadPromise;
 }
 
 async function startCamera() {
@@ -206,6 +215,11 @@ async function startCamera() {
       throw new Error('Camera unavailable in this browser.');
     }
 
+    // Begin downloading vision weights immediately in parallel with camera permission/init.
+    const faceModelsPromise = ensureFaceModels();
+    faceModelsPromise.catch(() => {});
+    startSsdModelLoad();
+
     const media = await navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: { ideal: state.facingMode },
@@ -217,7 +231,6 @@ async function startCamera() {
 
     stream = media;
     video.srcObject = media;
-    await ensureModels();
     await video.play();
     if (!video.videoWidth) {
       await new Promise((resolve) => video.addEventListener('loadedmetadata', resolve, { once: true }));
@@ -236,7 +249,6 @@ async function startCamera() {
     lowLightTrack = null;
     pendingLowLightSince = 0;
 
-    setStatus('');
     recPill.hidden = true;
     camPowerBtn.disabled = false;
     updateCamPowerButton(true);
@@ -244,8 +256,17 @@ async function startCamera() {
     snapBtn.disabled = false;
     switchLensBtn.disabled = false;
 
+    // Start rendering the live viewfinder immediately while weights finish warming up.
     rafId = requestAnimationFrame(renderLoop);
-    scheduleDetect(40);
+
+    if (!faceModelsReady) {
+      setStatus('Loading models...');
+      await faceModelsPromise;
+    }
+    if (state.running && state.mode === 'camera') {
+      setStatus('');
+      scheduleDetect(40);
+    }
   } catch (error) {
     stopStream();
     state.mode = 'camera-off';
@@ -844,7 +865,8 @@ function startRecording() {
     recBtn.classList.add('is-recording');
     recBtn.setAttribute('aria-label', 'Stop Recording');
     recBtn.dataset.tip = 'Stop';
-    recIcon.innerHTML = '<circle cx="10" cy="10" r="6.5"></circle><rect x="7" y="7" width="6" height="6" rx="1.4" fill="#f25564" stroke="none"></rect>';
+    recDot.hidden = true;
+    recStopSquare.hidden = false;
     recTimeEl.textContent = '0:00';
     recPill.hidden = false;
     recTick = setInterval(() => {
@@ -864,7 +886,8 @@ function stopRecording() {
   recBtn.classList.remove('is-recording');
   recBtn.setAttribute('aria-label', 'Record Video');
   recBtn.dataset.tip = 'Record Video';
-  recIcon.innerHTML = '<circle cx="10" cy="10" r="6.5"></circle><circle cx="10" cy="10" r="3.2" fill="#f25564" stroke="none"></circle>';
+  recDot.hidden = false;
+  recStopSquare.hidden = true;
   recPill.hidden = true;
   recorder.stop();
   recorder.stream.getTracks().forEach((track) => track.stop());

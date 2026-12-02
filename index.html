@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#07080a">
+<meta name="description" content="Browser-based real-time facial recognition with client-side TensorFlow.js and face-api.">
 <title>FaceRecognition</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
 <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
 <link rel="stylesheet" href="./styles/main.css">
 </head>
@@ -78,13 +81,15 @@
         <svg id="camPowerIcon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="2.5" y="5" width="10.5" height="10" rx="2"></rect>
           <path d="M13 8.5l4.5-2.5v8L13 11.5"></path>
+          <line id="camPowerSlash" x1="2.5" y1="16.5" x2="17.5" y2="3.5"></line>
         </svg>
       </button>
 
       <button class="icon-btn" id="recBtn" type="button" aria-label="Record Video" data-tip="Record Video" disabled>
         <svg id="recIcon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
           <circle cx="10" cy="10" r="6.5"></circle>
-          <circle cx="10" cy="10" r="3.2" fill="#f25564" stroke="none"></circle>
+          <circle id="recDot" cx="10" cy="10" r="3.2" fill="#f25564" stroke="none"></circle>
+          <rect id="recStopSquare" x="7" y="7" width="6" height="6" rx="1.4" fill="#f25564" stroke="none" hidden></rect>
         </svg>
       </button>
 
@@ -98,8 +103,12 @@
   </nav>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"></script>
+<script
+  defer
+  src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"
+  integrity="sha384-M5nePoB6/w/a9JhtegEibSLGiJy/+QMZZMfvcxjWVCQW/HPwrQ7i21V/Px/8AyVA"
+  crossorigin="anonymous"
+></script>
 <script type="module" src="./src/app.js"></script>
 </body>
 </html>

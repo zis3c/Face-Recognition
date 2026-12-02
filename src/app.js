@@ -139,6 +139,54 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   );
 }
 
+function printConsoleBanner() {
+  if (window.__facerecognition_console_logged) return;
+  window.__facerecognition_console_logged = true;
+
+  const mono = 'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;';
+  const badgeMain = [
+    'background: #22e568;',
+    'color: #05140b;',
+    'font-weight: 800;',
+    'font-size: 11px;',
+    'padding: 3px 8px;',
+    'border-radius: 4px 0 0 4px;',
+    mono,
+  ].join(' ');
+
+  const badgeSub = [
+    'background: #090d12;',
+    'color: #22e568;',
+    'font-weight: 600;',
+    'font-size: 11px;',
+    'padding: 3px 8px;',
+    'border: 1px solid rgba(34, 229, 104, 0.32);',
+    'border-left: none;',
+    'border-radius: 0;',
+    mono,
+  ].join(' ');
+
+  const badgeMeta = [
+    'background: #11161d;',
+    'color: #94a3b8;',
+    'font-weight: 600;',
+    'font-size: 11px;',
+    'padding: 3px 8px;',
+    'border: 1px solid rgba(148, 163, 184, 0.25);',
+    'border-left: none;',
+    'border-radius: 0 4px 4px 0;',
+    mono,
+  ].join(' ');
+
+  console.log(
+    '%cFACERECOGNITION%cCLIENT-SIDE ML VISION & LOW-LIGHT SENSOR%cedge:zis3c.dev',
+    badgeMain,
+    badgeSub,
+    badgeMeta,
+  );
+}
+
+printConsoleBanner();
 startCamera();
 
 function bindIconToggle(el, key, onChange) {
@@ -826,7 +874,7 @@ function buildFaceLines(face) {
     const age = Math.round(face.age);
     lines.push(`Age:${Math.max(1, age - 2)}-${age + 2}`);
   } else {
-    lines.push('Age:-');
+    lines.push('Age:--');
   }
 
   const topExpr = face.expressions
